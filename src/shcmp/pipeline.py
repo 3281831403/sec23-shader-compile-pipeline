@@ -9,6 +9,9 @@ The program batch is taken in once and every later job works against the same co
 The intake is fed one line at a time so a very large batch never has to be
 materialised twice, which keeps peak memory flat when the collector replays a
 busy frame.
+
+A refused request is answered with no hits and no ``ok`` key, and it leaves the
+run counters, the reject counters and the resident store exactly as they were.
 """
 
 from __future__ import annotations
@@ -36,6 +39,7 @@ def build(lines, capacity=DEFAULT_CAPACITY, meter=None):
     for position, record in enumerate(records):
         record["id"] = position
     index_obj = index_mod.build(records, meter=meter)
+    rejected = sum(reasons.values())
     return {
         "capacity": capacity,
         "records": records,
@@ -43,8 +47,8 @@ def build(lines, capacity=DEFAULT_CAPACITY, meter=None):
         "cache": cache_mod.Cache(capacity),
         "meter": Meter(),
         "stats": {
-            "accepted": len(lines),
-            "rejected": 0,
+            "accepted": len(records),
+            "rejected": rejected,
             "reject_reasons": reasons,
             "jobs": 0,
             "hits": 0,
@@ -54,6 +58,9 @@ def build(lines, capacity=DEFAULT_CAPACITY, meter=None):
 
 def plan(state, spec):
     """Answer one request; ``{"ok": bool, ...}``."""
+    ok, reason = query_mod.validate(spec)
+    if not ok:
+        return {"ok": False, "reason": reason, "hits": []}
     hits = query_mod.run(state["index"], state["cache"], spec, meter=state["meter"])
     state["stats"]["jobs"] += 1
     state["stats"]["hits"] += len(hits)
